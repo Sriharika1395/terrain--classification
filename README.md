@@ -2,11 +2,12 @@
 
 Autonomous navigation requires more than object detection — hazards like slopes, pitfalls, and unstable surfaces come from point distributions and elevation geometry rather than distinct object classes. Existing approaches tend to trade off computational speed against semantic detail: 2D projection methods are fast but lose vertical geometry, 3D point-based methods keep the geometry but are expensive.
 
-This repo contains three models evaluated on the KITTI Odometry / SemanticKITTI datasets:
+This repo contains two models evaluated on the KITTI Odometry / SemanticKITTI datasets:
 
 1. **BEV U-Net** — a 2D model operating on bird's-eye-view projections of each LiDAR scan, built for real-time terrain classification.
-2. **KPConv** — a 3D model performing semantic segmentation directly on raw point clouds, preserving full spatial geometry.
-3. **Hybrid (KPConv + BEV U-Net, FiLM fusion)** — fuses 3D geometric features from KPConv into the BEV U-Net bottleneck via feature-wise linear modulation.
+2. **Hybrid (KPConv + BEV U-Net, FiLM fusion)** — fuses 3D geometric features from KPConv into the BEV U-Net bottleneck via feature-wise linear modulation.
+
+Here is the repo link to KPConv Model - https://github.com/Lexi-cod/Terrain-Identification-and-segmentation
 
 Each model has a distinct capability profile: the 2D pipeline is structurally aligned with navigation tasks at real-time latency, the 3D pipeline provides semantic depth and geometric richness at higher computational cost, and the hybrid combines both — surpassing either baseline on mIoU while staying close to real-time.
 
@@ -27,15 +28,13 @@ Per-class IoU, hybrid model:
 | Obstacle | 0.885 | strong detection of non-traversable regions |
 | Void | 0.181 | low due to extreme class rarity |
 
-KPConv was trained in two stages: first on a subsampled ~15% slice of SemanticKITTI (44.7% mIoU at 200 epochs), then scaled to the full dataset for 500 epochs, reaching 56.1% mIoU — close to the official 58.8% baseline reported at 800 epochs on full data.
 
 ## Repo structure
 
 ```
 .
 ├── HybridModel.ipynb        # hybrid KPConv + BEV U-Net, FiLM fusion
-├── BEV_UNet.ipynb           # standalone 2D baseline
-├── KPConv.ipynb             # standalone 3D baseline
+├── BEV_UNet.ipynb           # standalone 2D baseline            
 └── README.md
 ```
 
@@ -63,9 +62,6 @@ Dependencies: PyTorch, NumPy, SciPy, tqdm, matplotlib.
 ## Methodology summary
 
 **BEV U-Net.** Each scan is projected onto a 256x256 top-down grid at 0.2 m/pixel resolution, with five channels per cell: max height, min height, height range, log-normalized point density, and mean intensity. Flat traversable surfaces appear as dense low-height regions, obstacles as tall compact blobs, and slopes as gradual elevation gradients. The model has 7.76M parameters and outputs five terrain classes: Flat/Traversable, Slope, Obstacle, Unknown, and Void. Class-weighted cross-entropy handles the imbalance caused by the Unknown class covering ~70% of pixels. Trained for 50 epochs with AdamW (OneCycleLR to CosineAnnealingLR), FP16 mixed precision.
-
-**KPConv.** Processes each scan as a raw, unstructured point cloud — no voxelization or projection — using learnable kernel points in continuous 3D space to extract local geometric features. This preserves fine and sparse structures (pedestrians, cyclists, poles) that BEV projection loses. Predicts across the 16 SemanticKITTI semantic categories. Trained on the full dataset with batch size 8, up to 500 epochs.
-
 **Hybrid.** Each scan is processed through both branches in parallel: the 2D branch builds the same 256x256 five-channel BEV image used by the standalone U-Net, while the 3D branch subsamples 6,000 points from the original ~120,000. The KPConv encoder is modified to skip per-point classification and instead global-average-pools to a single 256-dimensional scene descriptor. That descriptor is passed through a linear layer producing two 512-dimensional vectors (gamma, beta), applied to the BEV bottleneck:
 
 ```
